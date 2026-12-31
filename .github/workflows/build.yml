@@ -23,7 +23,7 @@ jobs:
 
       - name: Normalize GDScript typing
         run: |
-          sed -i 's/:=/=/g' scripts/*.gd
+          sed -i 's/:=/=/g' scripts/*.gd tools/*.gd
           grep -rn ':=' scripts/ && exit 1 || true
 
       - name: Fetch Arabic font and generate app icons
@@ -141,16 +141,18 @@ jobs:
 
       - name: Import project
         run: |
-          godot --headless --verbose --editor --quit
+          timeout 600 godot --headless --verbose --editor --quit
 
       - name: Smoke test (headless)
         run: |
-          godot --headless --audio-driver Dummy --path . --quit-after 8 2>&1 | tee /tmp/smoke.log || true
+          timeout 60 godot --headless --audio-driver Dummy --path . --quit-after 8 2>&1 | tee /tmp/smoke.log || true
+          timeout 90 godot --headless --audio-driver Dummy --path . --script tools/autotest.gd 2>&1 | tee -a /tmp/smoke.log || true
           if grep -q "SCRIPT ERROR" /tmp/smoke.log; then
             echo "SCRIPT ERROR found in smoke test"
             grep -A 4 "SCRIPT ERROR" /tmp/smoke.log | head -80
             exit 1
           fi
+          grep -q "AUTOTEST end state=won" /tmp/smoke.log || { echo "Autotest did not reach won state"; grep AUTOTEST /tmp/smoke.log || true; exit 1; }
 
       - name: Export Android debug APK
         run: |
@@ -181,7 +183,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add scripts
+          git add scripts tools project.godot
           if ! git diff --cached --quiet; then
             git commit -m "Normalize GDScript typing for Godot 4.3 compile [skip ci]"
             git push
