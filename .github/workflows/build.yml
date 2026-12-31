@@ -1,0 +1,167 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-debug:
+    name: Android Debug APK
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.3
+    env:
+      GODOT_VERSION: 4.3
+      EXPORT_NAME: sudan-war
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch Arabic font and generate app icons
+        run: |
+          mkdir -p fonts
+          fetch_font() {
+            if curl -fsSL --retry 2 --connect-timeout 20 --max-time 120 -o /tmp/font.ttf "$1"; then
+              if [ "$(stat -c%s /tmp/font.ttf)" -gt 15000 ] && [ "$(head -c 1 /tmp/font.ttf)" != "<" ]; then
+                cp /tmp/font.ttf fonts/DroidKufi-Arabic.ttf
+                return 0
+              fi
+            fi
+            return 1
+          }
+          fetch_font "https://raw.githubusercontent.com/google/fonts/main/ofl/notokufiarabic/NotoKufiArabic%5Bwght%5D.ttf" || fetch_font "https://github.com/google/fonts/raw/main/ofl/notokufiarabic/NotoKufiArabic%5Bwght%5D.ttf" || fetch_font "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Regular.ttf" || echo "font skipped (fallback font will be used)"
+          ls -la fonts || true
+          godot --headless --script tools/make_icon.gd
+          ls -la icon_*.png
+
+      - name: Fetch free CC0/CC-BY 3D models (with fallbacks)
+        continue-on-error: true
+        run: |
+          set -u
+          mkdir -p assets/models
+          fetch_model() {
+            name="$1"; shift
+            for url in "$@"; do
+              if curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 \
+                -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" \
+                -o "/tmp/${name}.glb" "$url"; then
+                if [ -s "/tmp/${name}.glb" ] && [ "$(head -c 4 "/tmp/${name}.glb" 2>/dev/null)" = "glTF" ]; then
+                  cp "/tmp/${name}.glb" "assets/models/${name}.glb"
+                  echo "model ok: ${name} ($(stat -c%s "assets/models/${name}.glb") bytes) <- ${url}"
+                  return 0
+                else
+                  echo "model invalid (not glb): ${name} <- ${url}"
+                fi
+              else
+                echo "model fetch failed: ${name} <- ${url}"
+              fi
+            done
+            echo "model skipped: ${name}"
+            return 1
+          }
+          fetch_model soldier "https://mint.gg/free-3d-models/download/special-forces-soldier.glb" "https://mint.gg/free-3d-models/download/low-poly-soldier.glb" || true
+          fetch_model enemy "https://mint.gg/free-3d-models/download/army-soldier-in-desert-camouflage.glb" "https://mint.gg/free-3d-models/download/low-poly-soldier.glb" || true
+          fetch_model pickup "https://grab3d.com/dl/pickup-truck/pickup-truck.glb" "https://mint.gg/free-3d-models/download/low-poly-pickup-truck.glb" || true
+          fetch_model sandbags "https://mint.gg/free-3d-models/download/sandbag-wall-barricade.glb" "https://grab3d.com/dl/sandbags/sandbags.glb" || true
+          fetch_model barrier "https://grab3d.com/dl/concrete-barrier/concrete-barrier.glb" || true
+          fetch_model crate "https://grab3d.com/dl/metal-crate/metal-crate.glb" || true
+          fetch_model palm "https://mint.gg/free-3d-models/download/palm-tree.glb" "https://mint.gg/free-3d-models/download/date-palm-tree.glb" || true
+          fetch_model ruin_wall "https://mint.gg/free-3d-models/download/ruined-brick-wall.glb" || true
+          fetch_model ruin_house "https://mint.gg/free-3d-models/download/ruined-house.glb" "https://mint.gg/free-3d-models/download/low-poly-ruined-house.glb" || true
+          fetch_model destroyed_building "https://mint.gg/free-3d-models/download/destroyed-building-ruins.glb" || true
+          fetch_model hut "https://grab3d.com/dl/straw-hut/straw-hut.glb" || true
+          fetch_model market "https://grab3d.com/dl/market-stall/market-stall.glb" || true
+          fetch_model rifle "https://models.vinish.dev/weapons/assault-rifle.glb" || true
+          echo "--- fetched models ---"
+          ls -la assets/models || true
+
+      - name: Fetch CC0 textures (ambientCG) with color fallback
+        continue-on-error: true
+        run: |
+          set -u
+          mkdir -p textures
+          fetch() {
+            url="$1"; out="$2"
+            if command -v wget >/dev/null 2>&1; then
+              wget -q -T 120 --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" -O "$out" "$url" && return 0
+            fi
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 2 --connect-timeout 20 --max-time 120 -o "$out" "$url" && return 0
+            fi
+            return 1
+          }
+          unzip_to() {
+            zip="$1"; dir="$2"
+            mkdir -p "$dir"
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -o -q "$zip" -d "$dir" && return 0
+            fi
+            return 1
+          }
+          grab_tex() {
+            name="$1"; asset="$2"
+            url="https://ambientcg.com/get?file=${asset}_1K-JPG.zip"
+            if fetch "$url" "/tmp/${name}.zip"; then
+              rm -rf "/tmp/tex_${name}"
+              if unzip_to "/tmp/${name}.zip" "/tmp/tex_${name}"; then
+                color=$(find "/tmp/tex_${name}" -iname "*_Color.jpg" | head -n 1)
+                rough=$(find "/tmp/tex_${name}" -iname "*_Roughness.jpg" | head -n 1)
+                if [ -n "$color" ] && [ -s "$color" ]; then cp "$color" "textures/${name}_color.jpg"; echo "texture ok: ${name} (${asset})"; fi
+                if [ -n "$rough" ] && [ -s "$rough" ]; then cp "$rough" "textures/${name}_rough.jpg"; fi
+              fi
+            else
+              echo "texture skipped: ${name} (${asset})"
+            fi
+          }
+          grab_tex sand Ground048
+          grab_tex asphalt Asphalt026A
+          grab_tex plaster Plaster001
+          grab_tex brick Bricks075A
+          ls -la textures || true
+
+      - name: Setup Godot templates and editor settings
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/
+          mkdir -v -p ~/.config/
+          mv /root/.config/godot ~/.config/godot
+          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+
+      - name: Import project
+        run: |
+          godot --headless --verbose --editor --quit
+
+      - name: Smoke test (headless)
+        run: |
+          godot --headless --audio-driver Dummy --path . --quit-after 8 2>&1 | tee /tmp/smoke.log || true
+          if grep -q "SCRIPT ERROR" /tmp/smoke.log; then
+            echo "SCRIPT ERROR found in smoke test"
+            grep -A 4 "SCRIPT ERROR" /tmp/smoke.log | head -80
+            exit 1
+          fi
+
+      - name: Export Android debug APK
+        run: |
+          mkdir -v -p build/android
+          godot --headless --verbose --export-debug "Android" "$(readlink -f build/android)/${EXPORT_NAME}-debug.apk"
+          ls -la build/android
+          stat -c '%n %s bytes' build/android/${EXPORT_NAME}-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sudan-war-debug-apk
+          path: build/android/sudan-war-debug.apk
+
+      - name: Attach APK to release (direct download link)
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Sudan War - latest APK
+          body: Automatic build of the latest APK (debug, arm64) - 3D third-person war sandbox in a fictional Sudanese town, free CC0/CC-BY models with procedural fallback.
+          files: build/android/sudan-war-debug.apk
+          make_latest: true
