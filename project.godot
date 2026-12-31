@@ -1,0 +1,36 @@
+; جيش ضد جيش - Sudan War (Godot 4.3, GL Compatibility)
+
+config_version=5
+
+[application]
+
+config/name="جيش ضد جيش"
+config/description="لعبة حرب 3D في مدينة سودانية خيالية: كتيبة الصقور ضد كتيبة العقارب."
+config/icon="res://icon_192.png"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+boot_splash/bg_color=Color(0.08, 0.05, 0.04, 1)
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/handheld/orientation=4
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+
+[physics]
+
+3d/default_gravity=18.0
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=0
+environment/defaults/default_clear_color=Color(0.12, 0.07, 0.05, 1)
