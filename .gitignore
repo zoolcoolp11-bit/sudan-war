@@ -1,0 +1,10 @@
+.godot/
+build/
+*.tmp
+*.import
+assets/models/
+textures/
+fonts/DroidKufi-Arabic.ttf
+icon_192.png
+icon_432.png
+icon_432_bg.png
