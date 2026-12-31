@@ -26,6 +26,7 @@ var aiming := false
 var cam_dist := 4.2
 var bob_t := 0.0
 var moving := false
+var sprinting := false
 var flash_t := 0.0
 var _r_down := false
 var _is_dead := false
@@ -125,11 +126,11 @@ func _physics_process(delta: float) -> void:
 	if game.controls != null and game.controls.enabled and game.controls.aim_held:
 		aiming = true
 
-	var sprint := Input.is_key_pressed(KEY_SHIFT) or (game.controls != null and game.controls.enabled and game.controls.move.length() > 0.92)
+	sprinting = Input.is_key_pressed(KEY_SHIFT) or (game.controls != null and game.controls.enabled and game.controls.move.length() > 0.92)
 	var speed := 5.2
 	if aiming:
 		speed = 3.3
-	elif sprint:
+	elif sprinting:
 		speed = 7.4
 
 	var yb := Basis(Vector3.UP, yaw)
@@ -151,7 +152,7 @@ func _physics_process(delta: float) -> void:
 		global_position.z = flat.y
 
 	if moving and is_on_floor():
-		bob_t += delta * (11.0 if sprint else 8.0)
+		bob_t += delta * (11.0 if sprinting else 8.0)
 		model_root.position.y = sin(bob_t) * 0.035
 		model_root.rotation.z = sin(bob_t * 0.5) * 0.025
 	else:
@@ -216,7 +217,7 @@ func fire_shot() -> void:
 		spread += 0.014
 	if aiming:
 		spread = 0.004
-	if sprint and moving:
+	if sprinting and moving:
 		spread += 0.02
 	var rv := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * spread
 	var dir := (cam_fwd + rv).normalized()
