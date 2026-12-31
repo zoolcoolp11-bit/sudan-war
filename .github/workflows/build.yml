@@ -21,15 +21,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Normalize GDScript typing
+        run: |
+          sed -i 's/:=/=/g' scripts/*.gd
+          grep -rn ':=' scripts/ && exit 1 || true
+
       - name: Fetch Arabic font and generate app icons
         run: |
           mkdir -p fonts
           fetch_font() {
-            if curl -fsSL --retry 2 --connect-timeout 20 --max-time 120 -o /tmp/font.ttf "$1"; then
-              if [ "$(stat -c%s /tmp/font.ttf)" -gt 15000 ] && [ "$(head -c 1 /tmp/font.ttf)" != "<" ]; then
-                cp /tmp/font.ttf fonts/DroidKufi-Arabic.ttf
-                return 0
-              fi
+            rm -f /tmp/font.ttf
+            if command -v wget >/dev/null 2>&1; then
+              wget -q -T 120 --tries=2 --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36" -O /tmp/font.ttf "$1" || true
+            elif command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 2 --connect-timeout 20 --max-time 120 -o /tmp/font.ttf "$1" || true
+            fi
+            if [ -s /tmp/font.ttf ] && [ "$(stat -c%s /tmp/font.ttf)" -gt 15000 ] && [ "$(head -c 1 /tmp/font.ttf)" != "<" ]; then
+              cp /tmp/font.ttf fonts/DroidKufi-Arabic.ttf
+              return 0
             fi
             return 1
           }
@@ -46,18 +55,18 @@ jobs:
           fetch_model() {
             name="$1"; shift
             for url in "$@"; do
-              if curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 \
-                -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" \
-                -o "/tmp/${name}.glb" "$url"; then
-                if [ -s "/tmp/${name}.glb" ] && [ "$(head -c 4 "/tmp/${name}.glb" 2>/dev/null)" = "glTF" ]; then
-                  cp "/tmp/${name}.glb" "assets/models/${name}.glb"
-                  echo "model ok: ${name} ($(stat -c%s "assets/models/${name}.glb") bytes) <- ${url}"
-                  return 0
-                else
-                  echo "model invalid (not glb): ${name} <- ${url}"
-                fi
+              rm -f "/tmp/${name}.glb"
+              if command -v wget >/dev/null 2>&1; then
+                wget -q -T 180 --tries=2 --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" -O "/tmp/${name}.glb" "$url" || true
+              elif command -v curl >/dev/null 2>&1; then
+                curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" -o "/tmp/${name}.glb" "$url" || true
+              fi
+              if [ -s "/tmp/${name}.glb" ] && [ "$(head -c 4 "/tmp/${name}.glb" 2>/dev/null)" = "glTF" ]; then
+                cp "/tmp/${name}.glb" "assets/models/${name}.glb"
+                echo "model ok: ${name} ($(stat -c%s "assets/models/${name}.glb") bytes) <- ${url}"
+                return 0
               else
-                echo "model fetch failed: ${name} <- ${url}"
+                echo "model invalid or fetch failed: ${name} <- ${url}"
               fi
             done
             echo "model skipped: ${name}"
@@ -165,3 +174,15 @@ jobs:
           body: Automatic build of the latest APK (debug, arm64) - 3D third-person war sandbox in a fictional Sudanese town, free CC0/CC-BY models with procedural fallback.
           files: build/android/sudan-war-debug.apk
           make_latest: true
+
+      - name: Commit normalized scripts
+        if: always()
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts
+          if ! git diff --cached --quiet; then
+            git commit -m "Normalize GDScript typing for Godot 4.3 compile [skip ci]"
+            git push
+          fi
